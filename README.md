@@ -36,3 +36,7 @@ The smoke check builds and exercises all four views without opening or closing m
 UI references: [UniGetUI](https://github.com/Devolutions/UniGetUI) for distinct package views, [Wintoys creator's WinUI 3 announcement](https://www.linkedin.com/posts/bogdan-patraucean_microsoft-dotnet-windows-activity-7056215595440123904-abFJ) and [Windows navigation guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview) for the navigation rail. This preview remains WinForms and does not require the Windows App SDK.
 
 Use the same launch command above. Close the older preview window if it is still open. The initial controls still only operate on a verified target. '-RuntimeAudit' prints summary counts without launching apps or inspecting MCP configuration.
+
+## Preview 2.1: Windows appearance
+
+The dashboard follows the Windows **app** light/dark setting (not the taskbar theme) and periodically checks for changes while open. High contrast uses Windows system colors. Windows-owned dialogs and controls may render according to their own behavior. No Windows setting is changed.

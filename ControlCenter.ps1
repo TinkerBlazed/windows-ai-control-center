@@ -127,6 +127,14 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
+public static class LocalThemeCaption {
+ [DllImport("dwmapi.dll")]
+ private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int flag, int size);
+ public static void Apply(IntPtr hwnd, bool dark) {
+  int value=dark ? 1 : 0;
+  DwmSetWindowAttribute(hwnd,20,ref value,sizeof(int));
+ }
+}
 public static class LocalAppIdentity {
  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr p, ref uint size, StringBuilder id);
@@ -177,7 +185,7 @@ function New-Grid($headers){
 }
 [Windows.Forms.Application]::EnableVisualStyles()
 $form=[Windows.Forms.Form]::new()
-$form.Text='Windows AI Control Center - Preview 2';$form.StartPosition='CenterScreen';$form.Width=1070;$form.Height=590
+$form.Text='Windows AI Control Center - Preview 2.1';$form.StartPosition='CenterScreen';$form.Width=1070;$form.Height=590
 $form.MinimumSize=[Drawing.Size]::new(765,430)
 $form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',10)
 $layout=[Windows.Forms.TableLayoutPanel]::new()
@@ -233,11 +241,66 @@ function Update-Buttons {
  }
  $quit.Enabled=$restart.Enabled=($canClose -and -not $busy)
 }
+function Get-WindowsAppTheme {
+ if([Windows.Forms.SystemInformation]::HighContrast){return 'Contrast'}
+ try {
+  $appMode=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop
+  if($appMode -eq 0){return 'Dark'}
+ }catch{}
+ 'Light'
+}
+function Set-NavTheme {
+ foreach($key in $script:navButtons.Keys){
+  $b=$script:navButtons[$key]
+  $b.BackColor=if($key -eq $script:mode){$script:palette.Selection}else{$script:palette.Nav}
+  $b.ForeColor=if($key -eq $script:mode){$script:palette.SelectionText}else{$script:palette.Text}
+  $b.FlatAppearance.MouseOverBackColor=$script:palette.Hover
+  $b.FlatAppearance.MouseDownBackColor=$script:palette.Selection
+ }
+}
+function Apply-AppTheme([string]$mode=(Get-WindowsAppTheme),[switch]$Force){
+ if(-not $Force -and $script:currentTheme -eq $mode){return}
+ $script:currentTheme=$mode
+ $sc=[Drawing.SystemColors]
+ if($mode -eq 'Dark'){
+  $script:palette=@{}
+  $hex=@{Base='#202020';Nav='#292929';Surface='#2C2C2C';Alt='#252525';Header='#323232';Text='#F5F5F5';Line='#474747';Selection='#154D79';SelectionText='#FFFFFF';Hover='#393939'}
+  foreach($key in $hex.Keys){$script:palette[$key]=[Drawing.ColorTranslator]::FromHtml($hex[$key])}
+ }else{
+  $script:palette=@{Base=$sc::Control;Nav=$sc::Control;Surface=$sc::Window;Alt=$sc::Window;Header=$sc::Control;Text=$sc::WindowText;Line=$sc::GrayText;Selection=$sc::Highlight;SelectionText=$sc::HighlightText;Hover=$sc::ControlLight}
+ }
+ $p=$script:palette
+ $form.SuspendLayout()
+ try {
+  foreach($control in @($form,$layout,$body,$stack,$bar,$head,$msg)){
+   $control.BackColor=$p.Base;$control.ForeColor=$p.Text
+  }
+  foreach($control in @($nav,$navTitle)){$control.BackColor=$p.Nav;$control.ForeColor=$p.Text}
+  $search.BackColor=$p.Surface;$search.ForeColor=$p.Text
+  foreach($g in @($grid,$mg)){
+   $g.BackgroundColor=$p.Base;$g.GridColor=$p.Line;$g.EnableHeadersVisualStyles=$false
+   $g.DefaultCellStyle.BackColor=$p.Surface;$g.DefaultCellStyle.ForeColor=$p.Text
+   $g.DefaultCellStyle.SelectionBackColor=$p.Selection;$g.DefaultCellStyle.SelectionForeColor=$p.SelectionText
+   $g.AlternatingRowsDefaultCellStyle.BackColor=$p.Alt;$g.AlternatingRowsDefaultCellStyle.ForeColor=$p.Text
+   $g.ColumnHeadersDefaultCellStyle.BackColor=$p.Header;$g.ColumnHeadersDefaultCellStyle.ForeColor=$p.Text
+   $g.ColumnHeadersDefaultCellStyle.SelectionBackColor=$p.Header;$g.ColumnHeadersDefaultCellStyle.SelectionForeColor=$p.Text
+   $g.Invalidate()
+  }
+  foreach($b in $bar.Controls){
+   $b.FlatStyle='Flat';$b.FlatAppearance.BorderColor=$p.Line
+   $b.BackColor=$p.Surface;$b.ForeColor=$p.Text
+   $b.FlatAppearance.MouseOverBackColor=$p.Hover
+   $b.FlatAppearance.MouseDownBackColor=$p.Selection
+  }
+  Set-NavTheme
+  if($form.IsHandleCreated){try{[LocalThemeCaption]::Apply($form.Handle,($mode -eq 'Dark'))}catch{}}
+ }finally{$form.ResumeLayout()}
+}
 function Set-View([string]$view){
  if(-not $script:catalog){return}
  $script:mode=$view;$head.Text=$view
  $mcp=($view -eq 'MCP inventory');$grid.Visible=(-not $mcp);$mg.Visible=$mcp;$search.Visible=(-not $mcp)
- foreach($key in $script:navButtons.Keys){$script:navButtons[$key].BackColor=if($key -eq $view){[Drawing.SystemColors]::ControlLight}else{[Drawing.SystemColors]::Control}}
+ Set-NavTheme
  Refresh-Apps $script:processes
  if(-not $script:pending){$msg.Text=switch($view){
   'Discover' {'Curated directory. Open a known vendor page or search the Store. Nothing installs automatically.'}
@@ -326,6 +389,7 @@ $grid.Add_SelectionChanged({Update-Buttons})
 $timer=[Windows.Forms.Timer]::new();$timer.Interval=3000
 $timer.Add_Tick({
  try{
+  Apply-AppTheme
   $ps=Get-Processes
   if($script:pending){
    $o=$script:pending
@@ -345,9 +409,18 @@ $timer.Add_Tick({
   Refresh-Apps $ps
  }catch{$msg.Text='Could not verify process state.'}
 })
-$form.Add_Shown({try{Refresh-Both;Set-View 'Overview';$timer.Start()}catch{$msg.Text='Windows inventory unavailable.'}})
+$form.Add_Shown({try{Apply-AppTheme -Force;Refresh-Both;Set-View 'Overview';$timer.Start()}catch{$msg.Text='Windows inventory unavailable.'}})
 $form.Add_FormClosed({$timer.Stop();$timer.Dispose()})
 if($UiSmoke){
+ Apply-AppTheme 'Dark'
+ if($grid.DefaultCellStyle.BackColor.ToArgb() -ne -13882324 -or $search.BackColor -ne $script:palette.Surface){throw 'Dark colors missing'}
+ Set-NavTheme
+ Apply-AppTheme 'Light'
+ if($grid.DefaultCellStyle.BackColor -ne [Drawing.SystemColors]::Window){throw 'Light system colors missing'}
+ Apply-AppTheme 'Contrast'
+ if($mg.DefaultCellStyle.SelectionBackColor -ne [Drawing.SystemColors]::Highlight){throw 'Contrast system colors missing'}
+ Apply-AppTheme -Force
+ "Theme checks passed; Windows app theme selected: $script:currentTheme"
  Refresh-Both
  if($grid.Rows.Count -ne $directory.Count -or $mg.Rows.Count -lt 1){throw 'UI population failed.'}
  Set-View 'Installed'
