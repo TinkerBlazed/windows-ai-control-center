@@ -23,5 +23,16 @@ pwsh -NoProfile -File .\ControlCenter.ps1 -InventoryOnly
 pwsh -NoProfile -STA -File .\ControlCenter.ps1 -UiSmoke
 ~~~
 
-The smoke check builds and populates both tabs without opening or closing managed apps. Verify each app separately with no active work before relying on real restart. Next: verify the live process identity adapters, add vetted publisher/package links and explicit install previews, then add opt-in local history. A future browser preview should be read-only unless a separate authenticated local companion is designed.
+The smoke check builds and exercises all four views without opening or closing managed apps. Verify each app separately with no active work before relying on real restart. Next: verify the live process identity adapters, add vetted publisher/package links and explicit install previews, then add opt-in local history. A future browser preview should be read-only unless a separate authenticated local companion is designed.
 
+## Preview 2: overview, installed, discover, and MCP
+
+- **Overview** shows a searchable curated directory with installation evidence and verified runtime kept separate.
+- **Installed** uses Start entries or exact-name Windows uninstall records. A Start listing is evidence of installation, not always a safe launch target. Unknown versions and unverified processes are shown as such.
+- **Discover** lists the four original tools plus Ollama and LM Studio, with official vendor pages where verified and Store search as a fallback. No installer runs from this dashboard.
+- **MCP inventory** remains read-only. Names are not sent to GitHub.
+- Restart also waits on process IDs verified before the close request. If identity stops being readable while a prior PID exists, the app waits instead of assuming the process exited.
+
+UI references: [UniGetUI](https://github.com/Devolutions/UniGetUI) for distinct package views, [Wintoys creator's WinUI 3 announcement](https://www.linkedin.com/posts/bogdan-patraucean_microsoft-dotnet-windows-activity-7056215595440123904-abFJ) and [Windows navigation guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview) for the navigation rail. This preview remains WinForms and does not require the Windows App SDK.
+
+Use the same launch command above. Close the older preview window if it is still open. The initial controls still only operate on a verified target. '-RuntimeAudit' prints summary counts without launching apps or inspecting MCP configuration.

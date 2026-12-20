@@ -1,6 +1,46 @@
-param([switch]$SelfTest,[switch]$InventoryOnly,[switch]$UiSmoke)
+param([switch]$SelfTest,[switch]$InventoryOnly,[switch]$UiSmoke,[switch]$RuntimeAudit)
 $ErrorActionPreference='Stop'
-$names=@('ChatGPT','OpenCode','Hex','FreeLLMAPI')
+$directory=@(
+ @{Name='ChatGPT'; Group='Assistant'; Vendor='OpenAI'; Url='https://chatgpt.com/download/'},
+ @{Name='OpenCode'; Group='Coding'; Vendor='OpenCode'; Url='https://opencode.ai/desktop'},
+ @{Name='Hex'; Group='Dictation'; Vendor=''; Url=''},
+ @{Name='FreeLLMAPI'; Group='Routing'; Vendor=''; Url=''},
+ @{Name='Ollama'; Group='Local models'; Vendor='Ollama'; Url='https://ollama.com/download/windows'},
+ @{Name='LM Studio'; Group='Local models'; Vendor='LM Studio'; Url='https://lmstudio.ai/download'}
+)
+$names=@($directory | ForEach-Object Name)
+function Get-InstallState([string]$start,[bool]$registered,[int]$processCount){
+ if($processCount -gt 0){return 'Installed'}
+ if($start -in @('Found','Listed; launch unavailable') -or $registered){return 'Installed'}
+ if($start -eq 'Ambiguous'){return 'Needs review'}
+ 'Not detected'
+}
+function Get-ViewMatch($app,[string]$view,[string]$search){
+ if($view -eq 'Installed' -and $app.Install -ne 'Installed'){return $false}
+ if($search -and ("$($app.Name) $($app.Group) $($app.Vendor)".IndexOf($search,[StringComparison]::OrdinalIgnoreCase) -lt 0)){return $false}
+ $true
+}
+function Read-UninstallRecords {
+ $roots=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+          'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+          'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
+ foreach($root in $roots){
+  foreach($k in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)){
+   try{
+    $v=Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction Stop
+    if($v.DisplayName -in $names){
+     [pscustomobject]@{Name=$v.DisplayName; Version=[string]$v.DisplayVersion; Icon=[string]$v.DisplayIcon}
+    }
+   }catch{}
+  }
+ }
+}
+function Read-AppIconPath([string]$icon,[string]$name){
+ if(-not $icon){return}
+ $p=[Environment]::ExpandEnvironmentVariables(($icon -replace ',\s*-?\d+\s*$','').Trim().Trim('"'))
+ if([IO.Path]::IsPathRooted($p) -and [IO.Path]::GetExtension($p) -eq '.exe' -and [IO.Path]::GetFileNameWithoutExtension($p) -match ('^'+[regex]::Escape($name)+'(?:[ _-]Desktop)?$') -and (Test-Path -LiteralPath $p -PathType Leaf)){$p}
+}
+
 function Test-Identity($app,[string]$id,[string]$path){
  [bool]($app.Id -and (($id -and $id -eq $app.Id) -or ($path -and $app.Paths -contains $path)))
 }
@@ -42,12 +82,19 @@ if($SelfTest){
  ((Get-Decision 'Closing' $false $false $true) -eq 'Launch'),
  ((Get-Decision 'Closing' $false $false $false) -eq 'QuitConfirmed'),
  ((Get-Decision 'Launching' $true $false $true) -eq 'RestartConfirmed'),
- ((Get-Decision 'Launching' $false $true $true) -eq 'TimedOut')
+ ((Get-Decision 'Launching' $false $true $true) -eq 'TimedOut'),
+ ((Get-InstallState 'Listed; launch unavailable' $false 0) -eq 'Installed'),
+ ((Get-InstallState 'Not found' $true 0) -eq 'Installed'),
+ ((Get-InstallState 'Not found' $false 0) -eq 'Not detected'),
+ ((Get-InstallState 'Ambiguous' $false 0) -eq 'Needs review'),
+ (Get-ViewMatch @{Name='LM Studio';Group='Local models';Vendor='';Install='Not detected'} 'Discover' 'local'),
+ (-not (Get-ViewMatch @{Name='LM Studio';Install='Not detected'} 'Installed' ''))
  )
  if($t -contains $false){throw "Self-test failed: $($t -join ',')"}; "$($t.Count) checks passed";return
 }
 function Get-Catalog {
  $starts=@(Get-StartApps)
+ $records=@(Read-UninstallRecords)
  $shortcuts=@()
  try{
   $ws=New-Object -ComObject WScript.Shell
@@ -55,7 +102,9 @@ function Get-Catalog {
    if($dir){$shortcuts+=@(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -File -Recurse -ErrorAction SilentlyContinue | Where-Object BaseName -in $names)}
   }
  } catch {}
- foreach($n in $names){
+ foreach($entry in $directory){
+  $n=$entry.Name
+  $rec=@($records | Where-Object Name -eq $n)
   $m=@($starts | Where-Object Name -eq $n)
   $id=if($m.Count -eq 1 -and $m[0].AppID -match '^[A-Za-z0-9._!{}-]+$'){[string]$m[0].AppID}else{''}
   $p=@()
@@ -67,10 +116,12 @@ function Get-Catalog {
     }catch{}
    }
   }
-  [pscustomobject]@{Name=$n;Id=$id;Paths=@($p|Sort-Object -Unique);Discovery=if($id){'Found'}elseif($m.Count -gt 1){'Ambiguous'}else{'Not found'}}
+  if($id){$p+=@($rec | ForEach-Object {Read-AppIconPath $_.Icon $n})}
+  $discovery=if($id){'Found'}elseif($m.Count -gt 1){'Ambiguous'}elseif($m.Count -eq 1){'Listed; launch unavailable'}else{'Not found'}
+  [pscustomobject]@{Name=$n;Id=$id;Paths=@($p|Sort-Object -Unique);Discovery=$discovery;Registered=[bool]$rec.Count;Group=$entry.Group;Vendor=$entry.Vendor;Url=$entry.Url;Version=(@($rec.Version | Where-Object {$_} | Sort-Object -Unique) -join ', ');Install=(Get-InstallState $discovery ([bool]$rec.Count) 0)}
  }
 }
-if($InventoryOnly){Get-Catalog | Select-Object Name,Discovery;return}
+if($InventoryOnly){Get-Catalog | Select-Object Name,Discovery,Install;return}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -106,6 +157,13 @@ function Get-Processes {
  }
  return $result
 }
+if($RuntimeAudit){
+ $script:catalog=@(Get-Catalog);$results=Get-Processes
+ foreach($a in $script:catalog){
+  [pscustomobject]@{Name=$a.Name;Launch=[bool]$a.Id;Installed=$a.Install;VerifiedProcesses=$results[$a.Name].Count}
+ }
+ return
+}
 function Start-App($app){
  if(-not $app.Id){throw 'No unique Start entry.'}
  Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('shell:AppsFolder\'+$app.Id)
@@ -119,30 +177,94 @@ function New-Grid($headers){
 }
 [Windows.Forms.Application]::EnableVisualStyles()
 $form=[Windows.Forms.Form]::new()
-$form.Text='Windows AI Control Center';$form.StartPosition='CenterScreen';$form.Width=900;$form.Height=480
-$form.MinimumSize=[Drawing.Size]::new(680,350)
-$tabs=[Windows.Forms.TabControl]::new();$tabs.Dock='Fill'
-$at=[Windows.Forms.TabPage]::new('AI apps');$mt=[Windows.Forms.TabPage]::new('MCP inventory')
-$tabs.TabPages.AddRange(@($at,$mt));$form.Controls.Add($tabs)
-$grid=New-Grid @('App','Windows Start entry','Process status')
-$mg=New-Grid @('Source','Server name','Status');$mt.Controls.Add($mg)
-$bar=[Windows.Forms.FlowLayoutPanel]::new();$bar.Dock='Bottom';$bar.Height=43;$bar.Padding=[Windows.Forms.Padding]::new(6)
-$msg=[Windows.Forms.Label]::new();$msg.Dock='Bottom';$msg.Height=33;$msg.Padding=[Windows.Forms.Padding]::new(8,5,0,0)
-$at.Controls.Add($grid);$at.Controls.Add($bar);$at.Controls.Add($msg)
-$script:pending=$null
+$form.Text='Windows AI Control Center - Preview 2';$form.StartPosition='CenterScreen';$form.Width=1070;$form.Height=590
+$form.MinimumSize=[Drawing.Size]::new(765,430)
+$form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',10)
+$layout=[Windows.Forms.TableLayoutPanel]::new()
+$layout.Dock='Fill';$layout.ColumnCount=2;$layout.RowCount=1
+[void]$layout.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',154))
+[void]$layout.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+$form.Controls.Add($layout)
+$nav=[Windows.Forms.FlowLayoutPanel]::new();$nav.Dock='Fill';$nav.FlowDirection='TopDown';$nav.WrapContents=$false
+$nav.Padding=[Windows.Forms.Padding]::new(9,15,9,9)
+$body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.Padding=[Windows.Forms.Padding]::new(12);$body.ColumnCount=1;$body.RowCount=5
+foreach($h in 68,41){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
+[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100))
+foreach($h in 47,48){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
+$layout.Controls.Add($nav,0,0);$layout.Controls.Add($body,1,0)
+$head=[Windows.Forms.Label]::new();$head.Dock='Fill';$head.Font=[Drawing.Font]::new('Segoe UI Semibold',20)
+$head.Text='Overview';$head.Padding=[Windows.Forms.Padding]::new(2,10,0,0)
+$search=[Windows.Forms.TextBox]::new();$search.Dock='Top';$search.PlaceholderText='Filter by app, category, or publisher';$search.AccessibleName='Filter apps'
+$stack=[Windows.Forms.Panel]::new();$stack.Dock='Fill'
+$grid=New-Grid @('App','Category','Installation','Runtime','Version')
+$mg=New-Grid @('Source','Server name','Status')
+$stack.Controls.Add($grid);$stack.Controls.Add($mg);$mg.Visible=$false
+$bar=[Windows.Forms.FlowLayoutPanel]::new();$bar.Dock='Fill';$bar.Padding=[Windows.Forms.Padding]::new(0,6,0,0);$bar.WrapContents=$false;$bar.AutoScroll=$true
+$msg=[Windows.Forms.Label]::new();$msg.Dock='Fill';$msg.Padding=[Windows.Forms.Padding]::new(2,5,0,0);$msg.AutoEllipsis=$true
+$body.Controls.Add($head,0,0);$body.Controls.Add($search,0,1);$body.Controls.Add($stack,0,2);$body.Controls.Add($bar,0,3);$body.Controls.Add($msg,0,4)
+$script:pending=$null;$script:mode='Overview';$script:processes=@{};$script:navButtons=@{}
+$navTitle=[Windows.Forms.Label]::new();$navTitle.Text='AI Control Center';$navTitle.Width=135;$navTitle.Height=36
+$nav.Controls.Add($navTitle)
+foreach($label in 'Overview','Installed','Discover','MCP inventory'){
+ $b=[Windows.Forms.Button]::new();$b.Width=128;$b.Height=38;$b.Text=$label;$b.Tag=$label
+ $b.TextAlign='MiddleLeft';$b.FlatStyle='Flat';$b.FlatAppearance.BorderSize=0
+ $b.Add_Click({param($sender,$e) Set-View ([string]$sender.Tag)})
+ $script:navButtons[$label]=$b;$nav.Controls.Add($b)
+}
 function Add-Button([string]$label,[scriptblock]$onClick){
- $b=[Windows.Forms.Button]::new();$b.Text=$label;$b.AutoSize=$true;$b.Add_Click($onClick);$bar.Controls.Add($b);$b
+ $b=[Windows.Forms.Button]::new();$b.Text=$label;$b.AutoSize=$true;$b.MinimumSize=[Drawing.Size]::new(60,30)
+ $b.Add_Click($onClick);$bar.Controls.Add($b);$b
 }
 function Selected {
- if($grid.SelectedRows.Count -eq 1){$name=$grid.SelectedRows[0].Cells[0].Value;$script:catalog|Where-Object Name -eq $name}
+ if($script:mode -ne 'MCP inventory' -and $grid.SelectedRows.Count -eq 1){$name=$grid.SelectedRows[0].Cells[0].Value;$script:catalog|Where-Object Name -eq $name}
+}
+function Update-Buttons {
+ if(-not $refresh){return}
+ $a=Selected
+ $busy=[bool]$script:pending
+ $refresh.Enabled=(-not $busy)
+ $launch.Visible=$quit.Visible=$restart.Visible=$source.Visible=$store.Visible=($script:mode -ne 'MCP inventory')
+ $launch.Enabled=([bool]$a.Id -and -not $busy)
+ $source.Enabled=([bool]$a.Url -and -not $busy)
+ $store.Enabled=([bool]$a -and -not $busy)
+ $canClose=$false
+ if($a -and $script:processes.ContainsKey($a.Name)){
+  $canClose=@($script:processes[$a.Name] | Where-Object { try {$_.MainWindowHandle -ne 0} catch {$false} }).Count -eq 1
+ }
+ $quit.Enabled=$restart.Enabled=($canClose -and -not $busy)
+}
+function Set-View([string]$view){
+ if(-not $script:catalog){return}
+ $script:mode=$view;$head.Text=$view
+ $mcp=($view -eq 'MCP inventory');$grid.Visible=(-not $mcp);$mg.Visible=$mcp;$search.Visible=(-not $mcp)
+ foreach($key in $script:navButtons.Keys){$script:navButtons[$key].BackColor=if($key -eq $view){[Drawing.SystemColors]::ControlLight}else{[Drawing.SystemColors]::Control}}
+ Refresh-Apps $script:processes
+ if(-not $script:pending){$msg.Text=switch($view){
+  'Discover' {'Curated directory. Open a known vendor page or search the Store. Nothing installs automatically.'}
+  'Installed' {'From Start or Windows installation records. Running state is separate.'}
+  'MCP inventory' {'Configured names only; no connection or health check.'}
+  default {'Choose an app to launch or safely restart. Unknown means no process match was verified.'}
+ }}
 }
 function Refresh-Apps($processes) {
- for($i=0;$i -lt $script:catalog.Count;$i++){
-  $a=$script:catalog[$i]
-  if($grid.Rows.Count -le $i){[void]$grid.Rows.Add($a.Name,'','')}
-  $grid.Rows[$i].Cells[1].Value=$a.Discovery
-  $grid.Rows[$i].Cells[2].Value=if($processes[$a.Name].Count){'Running (verified)'}else{'No verified process found'}
+ $script:processes=$processes
+ foreach($a in $script:catalog){$a.Install=Get-InstallState $a.Discovery $a.Registered (@($processes[$a.Name]).Count)}
+ $list=@($script:catalog | Where-Object {Get-ViewMatch $_ $script:mode $search.Text.Trim()})
+ $old=Selected
+ $signature=($list.Name -join '|')
+ if($grid.Tag -cne $signature){
+  $grid.Rows.Clear()
+  foreach($a in $list){[void]$grid.Rows.Add($a.Name,$a.Group,'','','')}
+  $grid.Tag=$signature
+  if($old){foreach($row in $grid.Rows){if($row.Cells[0].Value -eq $old.Name){$row.Selected=$true;break}}}
  }
+ for($i=0;$i -lt $list.Count;$i++){
+  $a=$list[$i]
+  $grid.Rows[$i].Cells[2].Value=$a.Install
+  $grid.Rows[$i].Cells[3].Value=if($processes[$a.Name].Count){'Running (verified)'}else{'Not verified'}
+  $grid.Rows[$i].Cells[4].Value=if($a.Version){$a.Version}else{'Unknown'}
+ }
+ Update-Buttons
 }
 function Refresh-Mcp {
  $mg.Rows.Clear()
@@ -175,9 +297,10 @@ function Request-Close([bool]$restart){
  $label=if($restart){'Restart'}else{'Quit'}
  if([Windows.Forms.MessageBox]::Show($form,($label+' '+$a.Name+'? Save work and end any active call first.'),$label,'OKCancel','Warning') -ne 'OK'){return}
  try {
-  $p=@((Get-Processes)[$a.Name]|Where-Object {$_.Id -eq $w[0].Id -and $_.StartTime -eq $w[0].StartTime -and $_.MainWindowHandle -ne 0})
+  $processSnapshot=Get-Processes
+  $p=@($processSnapshot[$a.Name]|Where-Object {$_.Id -eq $w[0].Id -and $_.StartTime -eq $w[0].StartTime -and $_.MainWindowHandle -ne 0})
   if($p.Count -ne 1 -or -not $p[0].CloseMainWindow()){$msg.Text='Could not confirm a polite close request.';return}
-  $script:pending=@{App=$a;Restart=$restart;Phase='Closing';Until=[DateTime]::UtcNow.AddSeconds(15)}
+  $script:pending=@{App=$a;Restart=$restart;Phase='Closing';Until=[DateTime]::UtcNow.AddSeconds(15);Ids=@($processSnapshot[$a.Name] | ForEach-Object Id)}
   $msg.Text='Waiting for the verified process to exit...'
  }catch{$msg.Text='The app could not be closed. Nothing was force-stopped.'}
 }
@@ -188,20 +311,30 @@ $launch=Add-Button 'Launch' {
 }
 $quit=Add-Button 'Quit' {Request-Close $false}
 $restart=Add-Button 'Restart' {Request-Close $true}
-$null=Add-Button 'Find installer' {
+$source=Add-Button 'Vendor page' {
+ $a=Selected;if($a -and $a.Url){try{Start-Process $a.Url}catch{$msg.Text='Could not open the vendor page.'}}
+}
+$store=Add-Button 'Store search' {
  $a=Selected;if(-not $a){return}
  try{
   Start-Process ('ms-windows-store://search/?query='+[Uri]::EscapeDataString($a.Name))
   $msg.Text='Opened Microsoft Store search only. Verify the publisher; not every tool is listed.'
  }catch{$msg.Text='Microsoft Store could not open. Use the vendor''s official installer.'}
 }
+$search.Add_TextChanged({if($script:catalog){Refresh-Apps $script:processes}})
+$grid.Add_SelectionChanged({Update-Buttons})
 $timer=[Windows.Forms.Timer]::new();$timer.Interval=3000
 $timer.Add_Tick({
  try{
   $ps=Get-Processes
   if($script:pending){
    $o=$script:pending
-   $decision=Get-Decision $o.Phase ($ps[$o.App.Name].Count -gt 0) ([DateTime]::UtcNow -ge $o.Until) $o.Restart
+   $found=($ps[$o.App.Name].Count -gt 0)
+   if($o.Phase -eq 'Closing'){
+    # If a previously verified PID still exists but its identity becomes unreadable, wait rather than relaunch.
+    foreach($oldId in $o.Ids){if(Get-Process -Id $oldId -ErrorAction SilentlyContinue){$found=$true;break}}
+   }
+   $decision=Get-Decision $o.Phase $found ([DateTime]::UtcNow -ge $o.Until) $o.Restart
    switch($decision){
     Launch {try{Start-App $o.App;$o.Phase='Launching';$o.Until=[DateTime]::UtcNow.AddSeconds(15);$msg.Text='Relaunch requested; verifying...'}catch{$script:pending=$null;$msg.Text='App exited, but Windows did not accept relaunch.'}}
     QuitConfirmed {$script:pending=$null;$msg.Text='No verified app process remains.'}
@@ -209,17 +342,22 @@ $timer.Add_Tick({
     TimedOut {$script:pending=$null;$msg.Text=if($o.Phase -eq 'Closing'){'Still running. Use the app menu or tray; nothing was forced.'}else{'Launch requested but not verified.'}}
    }
   }
-  $enable=(-not $script:pending)
-  foreach($b in @($refresh,$launch,$quit,$restart)){$b.Enabled=$enable}
   Refresh-Apps $ps
  }catch{$msg.Text='Could not verify process state.'}
 })
-$form.Add_Shown({try{Refresh-Both;$msg.Text='No changes are made until you use a control.';$timer.Start()}catch{$msg.Text='Windows inventory unavailable.'}})
+$form.Add_Shown({try{Refresh-Both;Set-View 'Overview';$timer.Start()}catch{$msg.Text='Windows inventory unavailable.'}})
 $form.Add_FormClosed({$timer.Stop();$timer.Dispose()})
 if($UiSmoke){
  Refresh-Both
- if($grid.Rows.Count -ne 4 -or $mg.Rows.Count -lt 1){throw 'UI population failed.'}
- 'Both UI tabs constructed and populated';$form.Dispose();$timer.Dispose();return
+ if($grid.Rows.Count -ne $directory.Count -or $mg.Rows.Count -lt 1){throw 'UI population failed.'}
+ Set-View 'Installed'
+ if($grid.Rows.Count -ne @($script:catalog|Where-Object Install -eq 'Installed').Count){throw 'Installed filtering failed'}
+ Set-View 'Discover'
+ $search.Text='not a real package name'
+ if($grid.Rows.Count -ne 0 -or $launch.Enabled){throw 'Empty search or action guard failed'}
+ $search.Clear()
+ Set-View 'MCP inventory'
+ if($launch.Enabled -or $restart.Enabled -or $script:mode -ne 'MCP inventory'){throw 'Wrong MCP controls'}
+ 'Four views constructed; filtering, empty search, and MCP action boundaries passed';$form.Dispose();$timer.Dispose();return
 }
 [void]$form.ShowDialog()
-
