@@ -180,13 +180,19 @@ function New-Grid($headers){
  $g=[Windows.Forms.DataGridView]::new()
  $g.Dock='Fill';$g.ReadOnly=$true;$g.SelectionMode='FullRowSelect';$g.MultiSelect=$false
  $g.AllowUserToAddRows=$false;$g.AllowUserToDeleteRows=$false;$g.RowHeadersVisible=$false;$g.AutoSizeColumnsMode='Fill'
+ $g.BorderStyle='None';$g.ColumnHeadersBorderStyle='None'
+ $g.CellBorderStyle='SingleHorizontal';$g.ColumnHeadersHeight=36
+ $g.RowTemplate.Height=36
+ $g.DefaultCellStyle.Padding=[Windows.Forms.Padding]::new(10,0,7,0)
+ $g.ColumnHeadersDefaultCellStyle.Padding=[Windows.Forms.Padding]::new(10,0,7,0)
+ $g.DefaultCellStyle.WrapMode='False'
  foreach($h in $headers){[void]$g.Columns.Add($h,$h)}
  $g
 }
 [Windows.Forms.Application]::EnableVisualStyles()
 $form=[Windows.Forms.Form]::new()
-$form.Text='Windows AI Control Center - Preview 2.1';$form.StartPosition='CenterScreen';$form.Width=1070;$form.Height=590
-$form.MinimumSize=[Drawing.Size]::new(765,430)
+$form.Text='Windows AI Control Center - Preview 3.1';$form.StartPosition='CenterScreen';$form.Width=1070;$form.Height=670
+$form.MinimumSize=[Drawing.Size]::new(780,470)
 $form.AutoScaleMode='Dpi';$form.Font=[Drawing.Font]::new('Segoe UI',10)
 $layout=[Windows.Forms.TableLayoutPanel]::new()
 $layout.Dock='Fill';$layout.ColumnCount=2;$layout.RowCount=1
@@ -195,23 +201,56 @@ $layout.Dock='Fill';$layout.ColumnCount=2;$layout.RowCount=1
 $form.Controls.Add($layout)
 $nav=[Windows.Forms.FlowLayoutPanel]::new();$nav.Dock='Fill';$nav.FlowDirection='TopDown';$nav.WrapContents=$false
 $nav.Padding=[Windows.Forms.Padding]::new(9,15,9,9)
-$body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.Padding=[Windows.Forms.Padding]::new(12);$body.ColumnCount=1;$body.RowCount=5
-foreach($h in 68,41){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
+$body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.Padding=[Windows.Forms.Padding]::new(12);$body.ColumnCount=1;$body.RowCount=7
+foreach($h in 76,70,42){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
 [void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100))
-foreach($h in 47,48){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
+foreach($h in 56,43,35){[void]$body.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$h))}
 $layout.Controls.Add($nav,0,0);$layout.Controls.Add($body,1,0)
 $head=[Windows.Forms.Label]::new();$head.Dock='Fill';$head.Font=[Drawing.Font]::new('Segoe UI Semibold',20)
-$head.Text='Overview';$head.Padding=[Windows.Forms.Padding]::new(2,10,0,0)
+$head.Text='Overview';$head.Dock='Top';$head.Height=42
+$sub=[Windows.Forms.Label]::new();$sub.Dock='Fill';$sub.Padding=[Windows.Forms.Padding]::new(2,1,0,0)
+$headerPanel=[Windows.Forms.Panel]::new();$headerPanel.Dock='Fill'
+$headerPanel.Controls.Add($sub);$headerPanel.Controls.Add($head)
+$metrics=[Windows.Forms.TableLayoutPanel]::new()
+$metrics.ColumnCount=3;$metrics.RowCount=1;$metrics.Dock='Fill'
+[void]$metrics.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100))
+$script:stats=@{}
+$i=0
+foreach($caption in @('Installed','Running now','Not detected')){
+ [void]$metrics.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',33.33))
+ $card=[Windows.Forms.Panel]::new();$card.Dock='Fill';$card.Margin=[Windows.Forms.Padding]::new(0,0,9,9)
+ $number=[Windows.Forms.Label]::new();$number.Dock='Top';$number.Height=34
+ $number.Padding=[Windows.Forms.Padding]::new(11,3,0,0);$number.Font=[Drawing.Font]::new('Segoe UI Semibold',17);$number.Text='0'
+ $hint=[Windows.Forms.Label]::new();$hint.Dock='Fill';$hint.Padding=[Windows.Forms.Padding]::new(12,0,0,0);$hint.Text=$caption
+ $card.Controls.Add($hint);$card.Controls.Add($number);$metrics.Controls.Add($card,$i,0)
+ $script:stats[$caption]=@{Panel=$card;Number=$number;Hint=$hint};$i++
+}
 $search=[Windows.Forms.TextBox]::new();$search.Dock='Top';$search.PlaceholderText='Filter by app, category, or publisher';$search.AccessibleName='Filter apps'
+$search.BorderStyle='None';$search.Dock='Fill'
+$searchShell=[Windows.Forms.TableLayoutPanel]::new();$searchShell.Dock='Fill'
+$searchShell.Margin=[Windows.Forms.Padding]::new(0,0,0,9)
+$searchShell.Padding=[Windows.Forms.Padding]::new(9,4,9,2);$searchShell.ColumnCount=2;$searchShell.RowCount=1
+[void]$searchShell.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',65))
+[void]$searchShell.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+$searchLabel=[Windows.Forms.Label]::new();$searchLabel.Text='Search';$searchLabel.Dock='Fill'
+$searchShell.Controls.Add($searchLabel,0,0);$searchShell.Controls.Add($search,1,0)
 $stack=[Windows.Forms.Panel]::new();$stack.Dock='Fill'
 $grid=New-Grid @('App','Category','Installation','Runtime','Version')
 $mg=New-Grid @('Source','Server name','Status')
 $stack.Controls.Add($grid);$stack.Controls.Add($mg);$mg.Visible=$false
+$empty=[Windows.Forms.Label]::new();$empty.Dock='Fill';$empty.TextAlign='MiddleCenter';$empty.Visible=$false
+$empty.Text='No tools match this filter.';$stack.Controls.Add($empty);$empty.BringToFront()
+$detail=[Windows.Forms.Panel]::new();$detail.Dock='Fill';$detail.Margin=[Windows.Forms.Padding]::new(0,7,0,0)
+$selectionTitle=[Windows.Forms.Label]::new();$selectionTitle.Dock='Top';$selectionTitle.Height=26
+$selectionTitle.Padding=[Windows.Forms.Padding]::new(10,4,0,0);$selectionTitle.Font=[Drawing.Font]::new('Segoe UI Semibold',11)
+$selectionMeta=[Windows.Forms.Label]::new();$selectionMeta.Dock='Fill';$selectionMeta.Padding=[Windows.Forms.Padding]::new(10,0,0,0);$selectionMeta.AutoEllipsis=$true
+$detail.Controls.Add($selectionMeta);$detail.Controls.Add($selectionTitle)
 $bar=[Windows.Forms.FlowLayoutPanel]::new();$bar.Dock='Fill';$bar.Padding=[Windows.Forms.Padding]::new(0,6,0,0);$bar.WrapContents=$false;$bar.AutoScroll=$true
 $msg=[Windows.Forms.Label]::new();$msg.Dock='Fill';$msg.Padding=[Windows.Forms.Padding]::new(2,5,0,0);$msg.AutoEllipsis=$true
-$body.Controls.Add($head,0,0);$body.Controls.Add($search,0,1);$body.Controls.Add($stack,0,2);$body.Controls.Add($bar,0,3);$body.Controls.Add($msg,0,4)
+$body.Controls.Add($headerPanel,0,0);$body.Controls.Add($metrics,0,1);$body.Controls.Add($searchShell,0,2)
+$body.Controls.Add($stack,0,3);$body.Controls.Add($detail,0,4);$body.Controls.Add($bar,0,5);$body.Controls.Add($msg,0,6)
 $script:pending=$null;$script:mode='Overview';$script:processes=@{};$script:navButtons=@{}
-$navTitle=[Windows.Forms.Label]::new();$navTitle.Text='AI Control Center';$navTitle.Width=135;$navTitle.Height=36
+$navTitle=[Windows.Forms.Label]::new();$navTitle.Text='AI Control Center';$navTitle.Width=135;$navTitle.Height=43;$navTitle.Font=[Drawing.Font]::new('Segoe UI Semibold',11)
 $nav.Controls.Add($navTitle)
 foreach($label in 'Overview','Installed','Discover','MCP inventory'){
  $b=[Windows.Forms.Button]::new();$b.Width=128;$b.Height=38;$b.Text=$label;$b.Tag=$label
@@ -231,15 +270,32 @@ function Update-Buttons {
  $a=Selected
  $busy=[bool]$script:pending
  $refresh.Enabled=(-not $busy)
- $launch.Visible=$quit.Visible=$restart.Visible=$source.Visible=$store.Visible=($script:mode -ne 'MCP inventory')
- $launch.Enabled=([bool]$a.Id -and -not $busy)
- $source.Enabled=([bool]$a.Url -and -not $busy)
- $store.Enabled=([bool]$a -and -not $busy)
+ $discover=($script:mode -eq 'Discover')
+ $managed=($script:mode -in @('Overview','Installed'))
+ $launch.Visible=$quit.Visible=$restart.Visible=$managed
+ $source.Visible=$store.Visible=$discover
+ $detail.Visible=($managed -or $discover)
+ $body.RowStyles[4].Height=if($script:mode -eq 'MCP inventory'){0}else{56}
+ $selectionTitle.Text=if($a){$a.Name}else{'Select an app'}
+ $selectionMeta.Text=if($a){
+  $parts=@($a.Group,$a.Install)
+  if($a.Vendor){$parts+=$a.Vendor}
+  if($a.Version){$parts+=('Version '+$a.Version)}
+  $parts -join '  /  '
+ }else{'Choose a tool to see the available actions.'}
+ $launch.Enabled=($managed -and [bool]$a.Id -and -not $busy)
+ $source.Enabled=($discover -and [bool]$a.Url -and -not $busy)
+ $store.Enabled=($discover -and [bool]$a -and -not $busy)
  $canClose=$false
  if($a -and $script:processes.ContainsKey($a.Name)){
   $canClose=@($script:processes[$a.Name] | Where-Object { try {$_.MainWindowHandle -ne 0} catch {$false} }).Count -eq 1
  }
- $quit.Enabled=$restart.Enabled=($canClose -and -not $busy)
+ $quit.Enabled=$restart.Enabled=($managed -and $canClose -and -not $busy)
+ foreach($b in @($launch,$restart)){
+  $primary=($b.Enabled -and (($b -eq $restart) -or -not $restart.Enabled))
+  $b.BackColor=if($primary){$script:palette.Selection}else{$script:palette.Surface}
+  $b.ForeColor=if($primary){$script:palette.SelectionText}else{$script:palette.Text}
+ }
 }
 function Get-WindowsAppTheme {
  if([Windows.Forms.SystemInformation]::HighContrast){return 'Contrast'}
@@ -277,6 +333,7 @@ function Apply-AppTheme([string]$mode=(Get-WindowsAppTheme),[switch]$Force){
   }
   foreach($control in @($nav,$navTitle)){$control.BackColor=$p.Nav;$control.ForeColor=$p.Text}
   $search.BackColor=$p.Surface;$search.ForeColor=$p.Text
+  foreach($c in @($searchShell,$searchLabel)){$c.BackColor=$p.Surface;$c.ForeColor=$p.Text}
   foreach($g in @($grid,$mg)){
    $g.BackgroundColor=$p.Base;$g.GridColor=$p.Line;$g.EnableHeadersVisualStyles=$false
    $g.DefaultCellStyle.BackColor=$p.Surface;$g.DefaultCellStyle.ForeColor=$p.Text
@@ -286,7 +343,12 @@ function Apply-AppTheme([string]$mode=(Get-WindowsAppTheme),[switch]$Force){
    $g.ColumnHeadersDefaultCellStyle.SelectionBackColor=$p.Header;$g.ColumnHeadersDefaultCellStyle.SelectionForeColor=$p.Text
    $g.Invalidate()
   }
-  foreach($b in $bar.Controls){
+  foreach($control in @($headerPanel,$metrics,$empty,$sub)){$control.BackColor=$p.Base;$control.ForeColor=$p.Text}
+ foreach($control in @($detail,$selectionTitle,$selectionMeta)){$control.BackColor=$p.Surface;$control.ForeColor=$p.Text}
+ foreach($card in $script:stats.Values){
+  foreach($c in @($card.Panel,$card.Number,$card.Hint)){$c.BackColor=$p.Surface;$c.ForeColor=$p.Text}
+ }
+ foreach($b in $bar.Controls){
    $b.FlatStyle='Flat';$b.FlatAppearance.BorderColor=$p.Line
    $b.BackColor=$p.Surface;$b.ForeColor=$p.Text
    $b.FlatAppearance.MouseOverBackColor=$p.Hover
@@ -299,7 +361,17 @@ function Apply-AppTheme([string]$mode=(Get-WindowsAppTheme),[switch]$Force){
 function Set-View([string]$view){
  if(-not $script:catalog){return}
  $script:mode=$view;$head.Text=$view
- $mcp=($view -eq 'MCP inventory');$grid.Visible=(-not $mcp);$mg.Visible=$mcp;$search.Visible=(-not $mcp)
+ $mcp=($view -eq 'MCP inventory');$grid.Visible=(-not $mcp);$mg.Visible=$mcp;$searchShell.Visible=(-not $mcp)
+ $metrics.Visible=($view -eq 'Overview')
+ $body.RowStyles[1].Height=if($view -eq 'Overview'){70}else{0}
+ $body.RowStyles[2].Height=if($mcp){0}else{42}
+ $head.Text=switch($view){'Installed'{'Installed tools'};'Discover'{'Discover tools'};default{$view}}
+ $sub.Text=switch($view){
+  'Installed'{'Start entries and Windows installation records.'}
+  'Discover'{'Browse the curated directory and open a trusted download source.'}
+  'MCP inventory'{'Configured MCP servers from user-level Codex and OpenCode files.'}
+  default{'Your AI tools on this PC, with verified running state and quick controls.'}
+ }
  Set-NavTheme
  Refresh-Apps $script:processes
  if(-not $script:pending){$msg.Text=switch($view){
@@ -314,6 +386,16 @@ function Refresh-Apps($processes) {
  foreach($a in $script:catalog){$a.Install=Get-InstallState $a.Discovery $a.Registered (@($processes[$a.Name]).Count)}
  $list=@($script:catalog | Where-Object {Get-ViewMatch $_ $script:mode $search.Text.Trim()})
  $old=Selected
+ $statsValues=@{
+  'Installed'=@($script:catalog|Where-Object Install -eq 'Installed').Count
+  'Running now'=@($script:catalog|Where-Object {$processes[$_.Name].Count -gt 0}).Count
+  'Not detected'=@($script:catalog|Where-Object Install -eq 'Not detected').Count
+ }
+ foreach($key in $statsValues.Keys){
+  $value=[string]$statsValues[$key]
+  if($script:stats[$key].Number.Text -ne $value){$script:stats[$key].Number.Text=$value}
+ }
+ $empty.Visible=($script:mode -ne 'MCP inventory' -and $list.Count -eq 0)
  $signature=($list.Name -join '|')
  if($grid.Tag -cne $signature){
   $grid.Rows.Clear()
@@ -323,9 +405,11 @@ function Refresh-Apps($processes) {
  }
  for($i=0;$i -lt $list.Count;$i++){
   $a=$list[$i]
-  $grid.Rows[$i].Cells[2].Value=$a.Install
-  $grid.Rows[$i].Cells[3].Value=if($processes[$a.Name].Count){'Running (verified)'}else{'Not verified'}
-  $grid.Rows[$i].Cells[4].Value=if($a.Version){$a.Version}else{'Unknown'}
+  if($grid.Rows[$i].Cells[2].Value -cne $a.Install){$grid.Rows[$i].Cells[2].Value=$a.Install}
+  $runtime=if($processes[$a.Name].Count){'Running'}else{'Not verified'}
+  if($grid.Rows[$i].Cells[3].Value -cne $runtime){$grid.Rows[$i].Cells[3].Value=$runtime}
+  $version=if($a.Version){$a.Version}else{'Unknown'}
+  if($grid.Rows[$i].Cells[4].Value -cne $version){$grid.Rows[$i].Cells[4].Value=$version}
  }
  Update-Buttons
 }
@@ -385,6 +469,12 @@ $store=Add-Button 'Store search' {
  }catch{$msg.Text='Microsoft Store could not open. Use the vendor''s official installer.'}
 }
 $search.Add_TextChanged({if($script:catalog){Refresh-Apps $script:processes}})
+$form.KeyPreview=$true
+$form.Add_KeyDown({param($sender,$e)
+ if($e.Control -and $e.KeyCode -eq 'F' -and $script:mode -ne 'MCP inventory'){
+  [void]$search.Focus();$search.SelectAll();$e.SuppressKeyPress=$true
+ }
+})
 $grid.Add_SelectionChanged({Update-Buttons})
 $timer=[Windows.Forms.Timer]::new();$timer.Interval=3000
 $timer.Add_Tick({
@@ -423,9 +513,12 @@ if($UiSmoke){
  "Theme checks passed; Windows app theme selected: $script:currentTheme"
  Refresh-Both
  if($grid.Rows.Count -ne $directory.Count -or $mg.Rows.Count -lt 1){throw 'UI population failed.'}
+ Set-View 'Overview'
+ if([int]$script:stats['Installed'].Number.Text -ne @($script:catalog|Where-Object Install -eq 'Installed').Count){throw 'Bad summary count'}
  Set-View 'Installed'
  if($grid.Rows.Count -ne @($script:catalog|Where-Object Install -eq 'Installed').Count){throw 'Installed filtering failed'}
  Set-View 'Discover'
+ if($launch.Enabled -or $restart.Enabled -or $quit.Enabled){throw 'Discover must not offer runtime actions'}
  $search.Text='not a real package name'
  if($grid.Rows.Count -ne 0 -or $launch.Enabled){throw 'Empty search or action guard failed'}
  $search.Clear()

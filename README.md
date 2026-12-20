@@ -40,3 +40,9 @@ Use the same launch command above. Close the older preview window if it is still
 ## Preview 2.1: Windows appearance
 
 The dashboard follows the Windows **app** light/dark setting (not the taskbar theme) and periodically checks for changes while open. High contrast uses Windows system colors. Windows-owned dialogs and controls may render according to their own behavior. No Windows setting is changed.
+
+## Preview 3.1: visual hierarchy
+
+Overview summary cards draw from the current catalog and verified process state. A searchable, less dense list and a selected-tool panel keep the next action close. Launch/quit/restart are confined to Overview and Installed; vendor and Store links are confined to Discover. Ctrl+F focuses search. Dark and contrast behavior still tracks Windows.
+
+Visual references: [Devolutions UniGetUI screenshots](https://devolutions.net/unigetui/), [UniGetUI Store gallery](https://apps.microsoft.com/detail/xpfftq032ptphf), and [Wintoys Store gallery](https://apps.microsoft.com/detail/9p8ltpgcnrp1). The implementation is still WinForms; the visual patterns are adapted, not a WinUI port.
