@@ -451,6 +451,14 @@ function Request-Close([bool]$restart){
   $msg.Text='Waiting for the verified process to exit...'
  }catch{$msg.Text='The app could not be closed. Nothing was force-stopped.'}
 }
+$voice=Add-Button 'Voice shortcuts' {
+ $voiceExe=Join-Path $PSScriptRoot 'VoiceSwitch\bin\Release\net9.0-windows\VoiceSwitch.exe'
+ if(-not (Test-Path -LiteralPath $voiceExe -PathType Leaf)){
+  $msg.Text='Build VoiceSwitch first using dotnet build VoiceSwitch/VoiceSwitch.csproj -c Release.';return
+ }
+ try{Start-Process -FilePath $voiceExe -ArgumentList '--arm';$msg.Text='Voice shortcuts opened. Check the switcher for registration status.'}
+ catch{$msg.Text='Could not open Voice Switch.'}
+}
 $refresh=Add-Button 'Refresh inventory' {try{Refresh-Both;$msg.Text='Refreshed.'}catch{$msg.Text='Could not refresh Windows inventory.'}}
 $launch=Add-Button 'Launch' {
  if($script:pending){return}

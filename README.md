@@ -46,3 +46,21 @@ The dashboard follows the Windows **app** light/dark setting (not the taskbar th
 Overview summary cards draw from the current catalog and verified process state. A searchable, less dense list and a selected-tool panel keep the next action close. Launch/quit/restart are confined to Overview and Installed; vendor and Store links are confined to Discover. Ctrl+F focuses search. Dark and contrast behavior still tracks Windows.
 
 Visual references: [Devolutions UniGetUI screenshots](https://devolutions.net/unigetui/), [UniGetUI Store gallery](https://apps.microsoft.com/detail/xpfftq032ptphf), and [Wintoys Store gallery](https://apps.microsoft.com/detail/9p8ltpgcnrp1). The implementation is still WinForms; the visual patterns are adapted, not a WinUI port.
+
+## Voice Switch (ChatGPT + Discord)
+
+Open **Voice shortcuts** from the dashboard after building once:
+
+~~~powershell
+dotnet build VoiceSwitch/VoiceSwitch.csproj -c Release
+~~~
+
+Default keyboard chords: Ctrl+Alt+F9 swaps the exclusive active mic; Ctrl+Alt+F10 temporarily switches to the other conversation while held and restores the previous pair on release. When neither or both are unmuted, swap selects the last preferred exclusive destination (initially ChatGPT); hold chooses its alternate. Both apps retain their normal manual mute controls. Disable shortcuts to configure each chord independently: Ctrl, Shift, Alt and Win modifiers, letters, numbers, F1-F24, numpad and common navigation/punctuation keys. Bare function keys are allowed, but typing keys require a modifier. Enable to validate and persist; duplicate/global conflicts are rejected, and Ctrl+Alt+F11 remains reserved for the existing audio scene shortcut. Other F11 combinations are allowed when Windows accepts them. Local app-specific shortcuts may still conflict; choose unused chords. Reset defaults returns to Ctrl+Alt+F9/F10. The program registers global Windows shortcuts while enabled and running; minimize the tool to keep them active; close or disable to remove them. Preferences save locally; no service, startup entry, audio driver or network credential.
+
+Voice Switch uses Windows UI Automation to read and toggle only verified ChatGPT and Discord desktop microphone controls. It never toggles the system microphone or deafen, captures audio, or sends keystrokes into a chat. It mutes before unmuting and checks each change, aborts if either target disappears or control state is ambiguous, and refuses Discord deafen. Its Discord adapter uses the verified toggle state because Discord may retain the accessible name Mute when muted. Restore is conditional on the same controls and expected temporary state; manual changes are respected. Both apps need an accessible call window. No guarantee if an app is minimized, window changed, or its UI is redesigned. Confirm the visual mute indicators before private speech; if a transition fails, use the apps' own mute controls. No assumed mute state or repeated blind toggle.
+
+Checks: build, VoiceSwitch.exe --self-test (synthetic routing), VoiceSwitch.exe --inspect (read-only live state), and dashboard -UiSmoke. A live user-initiated shortcut test is required before relying on the shortcuts in a call.
+
+## Development status
+
+Private developer preview. Before a public release: verify live mute and hold/release transitions in more call states, ensure supported installed app variants are detected without personal assumptions, make conflict handling and any reserved shortcuts user-configurable, add a distributable build and clear uninstall instructions, and document accessibility limitations. No release artifact or public listing is published by this checkpoint.
